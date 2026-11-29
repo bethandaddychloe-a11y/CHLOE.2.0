@@ -239,6 +239,7 @@ details.more summary{cursor:pointer;font-size:13px;color:var(--accent)}
 /* tabs */
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);padding-top:6px;padding-bottom:calc(6px + env(safe-area-inset-bottom,0px))}
 .tabs .col{display:grid;grid-template-columns:repeat(7,1fr);gap:0}.fl{display:grid;gap:6px}.fl-r{display:grid;grid-template-columns:54px 1fr 58px 14px;gap:6px;align-items:center;font-family:var(--font-mono);font-size:12px}.fl-b{display:flex;height:14px;border-radius:4px;overflow:hidden}.fl-b i{display:block;height:100%}.fl-b i.buy{background:var(--buy)}.fl-b i.sell{background:var(--sell)}.fl-v{text-align:right}.lm{display:grid;gap:3px}.lm-r{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:5px 8px;border-radius:6px;font-size:12px;background:var(--surface-2)}.lm-r b{font-family:var(--font-mono)}.lm-r .lm-s{grid-column:1/3;font-size:11px;opacity:.75}.lm-r.up{border-left:3px solid var(--sell)}.lm-r.dn{border-left:3px solid var(--buy)}.lm-r.swept,.lm-r.broken,.lm-r.passed{opacity:.55}.lm-r.now{background:var(--ink,#333);color:var(--bg,#fff);font-weight:600}.ed{padding:8px 0;border-top:1px solid var(--line)}.ed:first-of-type{border-top:0}.pc{padding:10px 0;border-top:1px solid var(--line)}.pc:first-of-type{border-top:0}.dots{display:flex;gap:4px;margin:4px 0}.dots i{width:10px;height:10px;border-radius:50%}.dots i.buy{background:var(--buy)}.dots i.sell{background:var(--sell)}@keyframes hv{to{stroke-dashoffset:-20}}@keyframes hvp{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}.hv-l{stroke-dasharray:4 6;animation:hv 1.2s linear infinite}.hv-p{transform-origin:170px 128px;animation:hvp 2.4s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.hv-l,.hv-p{animation:none}}.rk{display:grid;gap:5px}.rk-row{display:grid;grid-template-columns:62px 1fr 58px;gap:6px;align-items:center;font-family:var(--font-mono);font-size:12px}.rk-t{display:flex;height:12px;background:var(--surface-2);border-radius:4px;overflow:hidden}.rk-t i{display:block;height:100%}.rk-t i.up{background:var(--buy)}.rk-t i.dn{background:var(--sell)}.rk-v{text-align:right}.rk-why{padding:8px 0;border-top:1px solid var(--line)}.rk-why:first-of-type{border-top:0}.tab{font-size:10px!important;padding:4px 0!important}.prop-row{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:5px 0;border-top:1px solid var(--line)}.prop-row:first-child{border-top:0}.prop-row .r{margin-left:auto;font-family:var(--font-mono);font-size:13px}.prog{height:8px;border-radius:6px;background:var(--surface-2);overflow:hidden;margin:6px 0}.prog i{display:block;height:100%;background:var(--accent)}
+.tctab{width:100%;border-collapse:collapse;font-family:var(--font-mono);font-size:12px;margin-top:8px}.tctab th{font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);text-align:right;padding:6px 5px;font-weight:500}.tctab td{text-align:right;padding:8px 5px;border-top:1px solid var(--line);white-space:nowrap}.tctab th:first-child,.tctab td:first-child{text-align:left}.tctab tr.tc td{background:var(--surface-2);font-weight:600}.tctab tr.td td{color:var(--muted)}.tctab .tk{text-align:center}.tctab tr.td .tk{color:var(--buy,#2e9e6b);font-weight:700}.bx{display:inline-block;width:14px;height:14px;border:1.5px solid var(--muted);border-radius:3px;vertical-align:middle}
 .bot-pair{display:grid;gap:3px;padding:8px 0;border-top:1px solid var(--line)}.bot-pair:first-of-type{border-top:0}.bot-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bot-row .r{margin-left:auto;font-family:var(--font-mono);font-size:12.5px;color:var(--muted)}.bot-warn{border-color:var(--warn);color:var(--warn)}.bot-cfg .field small{font-size:11.5px;color:var(--muted);line-height:1.3}.bot-cfg .field label{text-transform:none;letter-spacing:0;font-size:12.5px}
 .tab{background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px;color:var(--muted);font-size:11.5px;cursor:pointer;border-radius:8px}
 .tab svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
@@ -308,6 +309,11 @@ details.more summary{cursor:pointer;font-size:13px;color:var(--accent)}
       </div>
     </section>
 
+    <!-- TRADE CHALLENGE -->
+    <section class="view" id="v-trade" aria-label="Trade challenge">
+      <div id="tradeLive"></div>
+    </section>
+
     <!-- BOT -->
     <section class="view" id="v-bot" aria-label="Scalping bot">
       <div id="botLive"></div>
@@ -342,7 +348,7 @@ details.more summary{cursor:pointer;font-size:13px;color:var(--accent)}
   <nav class="tabs gut" aria-label="Sections"><div class="col" id="tabs">
     <button class="tab" data-v="signal" type="button"><svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 3 8-9"/></svg>Signal</button>
     <button class="tab" data-v="events" type="button"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Events</button>
-    <button class="tab" data-v="assistant" type="button"><svg viewBox="0 0 24 24"><path d="M5 6h14v10H10l-4 3v-3H5z"/></svg>Ask</button>
+    <button class="tab" data-v="trade" type="button"><svg viewBox="0 0 24 24"><path d="M4 18l5-6 4 3 7-9"/><path d="M15 6h5v5"/></svg>Trade</button>
     <button class="tab" data-v="bot" type="button"><svg viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="2"/><path d="M12 8V4M9 13h.01M15 13h.01M9 16h6"/></svg>Bot</button>
     <button class="tab" data-v="prop" type="button"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Prop</button>
     <button class="tab" data-v="rank" type="button"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>Rank</button>
@@ -958,13 +964,12 @@ function renderPlan() {
     </dl>
     ${m.lot !== null && m.lot < 0.01 ? `<p class="note" style="margin-top:8px;color:var(--warn)">The smallest lot already risks more than your setting. Use a tighter timeframe, a smaller stop, or skip it.</p>` : ""}
     <p class="note" style="margin-top:8px">Assumes standard contract sizes (gold 100 oz, forex 100,000, BTC 1). Risk is cut by the Risk analyst's ×${A.mult}. Check your broker's contract size.</p>
-    <div class="actions"><button class="btn primary" id="enterBtn" type="button">I entered this trade</button><button class="btn" id="saveBtn" type="button">Save without entering</button><button class="btn" id="askBtn" type="button">Ask Chloe about this</button></div>
+    <div class="actions"><button class="btn primary" id="enterBtn" type="button">I entered this trade</button><button class="btn" id="saveBtn" type="button">Save without entering</button></div>
     <p class="status" id="saveMsg" role="status"></p>`;
   const upd = () => { const e = parseFloat($("#eq").value), r = parseFloat($("#rk").value); if (e > 0 && r > 0) { acct = { eq: e, risk: r }; store.set("c2.acct", acct); const mm = planMath(A), dd = $(".plan-out"); dd.children[4].lastElementChild.textContent = mm.lotTxt; dd.children[5].lastElementChild.textContent = "$" + mm.riskUSD.toFixed(2); } };
   $("#eq").oninput = upd; $("#rk").oninput = upd;
   $("#enterBtn").onclick = async () => { const ok = await addLog(A, true); $("#saveMsg").textContent = ok ? "Tracking started. Open the Log tab to watch it. I will mark it won or lost when the stop or target 1 is hit." : "Could not save."; if (ok) { $("#enterBtn").disabled = true; checkTrades(); } };
   $("#saveBtn").onclick = async () => { const ok = await addLog(A); $("#saveMsg").textContent = ok ? "Saved to your log." : "Could not save."; };
-  $("#askBtn").onclick = () => { go("assistant"); send(`Walk me through this ${pair} ${A.verdict} signal. What would make you skip it?`); };
 }
 let chartCfg = Object.assign({ tf: "h1", type: "candle", lv: true, plan: true, ema: true, mv: true, fvg: true, ob: true, imb: false, idm: true }, store.get("c2.chart", null) || {});
 if (!["m15", "h1", "h4", "d1"].includes(chartCfg.tf)) chartCfg.tf = "h1";
@@ -1737,7 +1742,7 @@ function renderBot() {
 }
 function buildBotSettings() {
   const B = botInfo, c = B.cfg, F = B.fields, set = $("#botSet");
-  const fields = Object.keys(F).map(k => `<div class="field"><label for="bo_${k}">${esc(F[k].label)}</label><input class="inp mono" id="bo_${k}" data-k="${k}" type="number" inputmode="decimal" min="${F[k].lo}" max="${F[k].hi}" step="${F[k].step}" value="${c[k]}"><small>${esc(F[k].hint)}</small></div>`).join("");
+  const fields = Object.keys(F).filter(k => !F[k].hidden).map(k => `<div class="field"><label for="bo_${k}">${esc(F[k].label)}</label><input class="inp mono" id="bo_${k}" data-k="${k}" type="number" inputmode="decimal" min="${F[k].lo}" max="${F[k].hi}" step="${F[k].step}" value="${c[k]}"><small>${esc(F[k].hint)}</small></div>`).join("");
   const pairs = B.pairs.map(s => `<label class="check"><input type="checkbox" data-p="${s}" ${c.pairs.includes(s) ? "checked" : ""}>${esc(B.names[s] || s)}</label>`).join("");
   set.innerHTML = `<div class="card bot-cfg"><p class="eyebrow">Settings</p>
     <div class="bot-row" style="margin:8px 0">${pairs}</div>
@@ -1941,8 +1946,61 @@ function renderHive() {
     <circle cx="${cx}" cy="${cy}" r="36" fill="${cv}" opacity=".18" class="hv-p"/><circle cx="${cx}" cy="${cy}" r="30" fill="${cv}"/><text x="${cx}" y="${cy - 1}" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">${A.verdict}</text><text x="${cx}" y="${cy + 12}" text-anchor="middle" font-size="9.5" fill="#fff">${A.verdict === "WAIT" ? "no trade" : "conv " + A.conv}</text></svg>
   <p class="foot">Each node is one analyst. Green votes BUY, red votes SELL, grey is undecided, and a bigger node means a stronger view. Risk turns red when conditions are dangerous.</p>`;
 }
+
+/* ---------- trade challenge (the EA trades; this tab runs the levels) ---------- */
+let tradeTimer = null, tradeInfo = null, tradeEdit = false;
+function startTrade() { loadTrade(); if (!tradeTimer) tradeTimer = setInterval(() => { if (location.hash === "#trade" && !document.hidden) loadTrade(); }, 8000); }
+function stopTrade() { if (tradeTimer) { clearInterval(tradeTimer); tradeTimer = null; } }
+async function loadTrade() {
+  const box = $("#tradeLive"); if (!tradeInfo) box.innerHTML = `<div class="card"><p class="status">Loading…</p></div>`;
+  try { tradeInfo = await api("/api/bot"); }
+  catch (e) { if (e.locked) { showUnlock(); box.innerHTML = `<div class="card"><p class="status err">Enter your access code first.</p></div>`; return; } box.innerHTML = `<div class="card"><p class="status err">${esc(e.message || "Could not reach the server")}</p></div>`; return; }
+  if (!tradeEdit) renderTrade();
+}
+async function tradeSend(body, msgEl) {
+  try { const r = await api("/api/bot/chal", { method: "POST", body: JSON.stringify(body) }); if (r && r.ok === false) throw new Error(r.error || "Not saved"); tradeEdit = false; await loadTrade(); return true; }
+  catch (e) { if (msgEl) { msgEl.className = "status err"; msgEl.textContent = e.message || "Not saved"; } return false; }
+}
+function renderTrade() {
+  const B = tradeInfo, C = B.chal, box = $("#tradeLive"), cur = C.cur, eq = C.eq || 0;
+  const conn = C.connected ? `<span class="chip buy">EA connected</span>` : `<span class="chip sell">EA not connected</span>`;
+  const m = x => "$" + (+x || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const ticks = C.done.length;
+  let head;
+  if (C.finished) head = `<div class="card" style="margin-bottom:10px"><p class="eyebrow">Challenge complete</p><p style="font-size:18px;font-weight:600;margin:4px 0">All ${C.days} levels ticked. Final balance ${m(eq)}.</p><p class="note">Press Start to run it again from today's balance.</p></div>`;
+  else if (C.on && cur) {
+    const prog = cur.target > cur.start ? Math.max(0, Math.min(100, (eq - cur.start) / (cur.target - cur.start) * 100)) : 0;
+    head = `<div class="card" style="margin-bottom:10px"><p class="eyebrow">Level ${cur.n} of ${C.days} · running</p>
+      <div class="bot-row" style="margin:6px 0">${conn}<span class="chip ${C.holdToday ? "wait" : "buy"}">${C.holdToday ? "level done · next level tomorrow" : "trading"}</span><span class="chip">${C.tradesToday} of ${C.perDay} trades today</span></div>
+      <p style="font-family:var(--font-mono);font-size:15px;margin:6px 0">${m(cur.start)} → ${m(cur.target)}</p>
+      <div style="height:10px;background:var(--surface-2);border-radius:5px;overflow:hidden"><i style="display:block;height:100%;width:${prog.toFixed(0)}%;background:var(--accent)"></i></div>
+      <p class="note" style="margin-top:6px">Equity ${m(eq)} · goal today +${m(cur.goal)} · risk per trade about ${m(cur.risk)} · target set at ${C.tpR}× the risk</p>
+      <p class="note">${esc(C.status || "waiting for a signal")}</p></div>`;
+  } else head = `<div class="card" style="margin-bottom:10px"><p class="eyebrow">Trade challenge</p><p class="note" style="margin:4px 0 8px">Each level is one day: a goal of ${C.growth}% growth. Chloe analyses, the EA takes up to ${C.perDay} trades a day, and a level is ticked when your balance reaches its target. It trades whichever MT5 account the EA is logged in to.</p><div class="bot-row">${conn}${eq ? `<span class="chip">Balance ${m(eq)}</span>` : ""}</div></div>`;
+  const setOpen = !C.on || tradeEdit;
+  const settings = `<div class="card" style="margin-bottom:10px"><div class="fields">
+      <div class="field"><label for="tc_days">Levels (days)</label><input class="inp mono" id="tc_days" type="number" inputmode="numeric" min="1" max="60" value="${C.days}" ${C.on ? "disabled" : ""}></div>
+      <div class="field"><label for="tc_g">Growth per level (%)</label><input class="inp mono" id="tc_g" type="number" inputmode="decimal" min="1" max="200" value="${C.growth}" ${C.on ? "disabled" : ""}></div>
+      <div class="field"><label for="tc_r">Risk (% of the goal)</label><input class="inp mono" id="tc_r" type="number" inputmode="decimal" min="10" max="100" value="${C.riskPct}" ${C.on ? "disabled" : ""}></div>
+      <div class="field"><label for="tc_n">Trades per day</label><input class="inp mono" id="tc_n" type="number" inputmode="numeric" min="1" max="10" value="${C.perDay}" ${C.on ? "disabled" : ""}></div></div>
+    <div class="actions" style="margin-top:10px"><button class="btn primary" id="tcGo" type="button">${C.on ? "Stop the challenge" : (C.finished || ticks ? "Start again" : "Start the challenge")}</button></div>
+    <p class="status" id="tcMsg" role="status"></p>
+    <p class="foot">The first level starts from the balance of the connected account (${eq ? m(eq) : "not seen yet"}). Stopping switches the bot off, and open trades keep their stops.</p></div>`;
+  const mt = x => x >= 100 ? "$" + Math.round(x).toLocaleString() : m(x);
+  const rowsDone = C.done.map(d => `<tr class="td"><td>${d.n}</td><td>${mt(d.start)}</td><td>${mt(d.goal)}</td><td>${mt(d.risk)}</td><td>${mt(d.eqDone)}</td><td class="tk">✓</td></tr>`).join("");
+  const rowsNext = C.rows.map((r, i) => `<tr class="${i === 0 && C.on ? "tc" : ""}"><td>${r.n}</td><td>${mt(r.start)}</td><td>${mt(r.goal)}</td><td>${mt(r.risk)}</td><td>${mt(r.target)}</td><td class="tk"><span class="bx"></span></td></tr>`).join("");
+  const table = (rowsDone || rowsNext) ? `<div class="card" style="margin-bottom:10px;padding:0"><p class="eyebrow" style="padding:12px 14px 0">The levels · ${ticks} of ${C.days} done</p><div style="overflow-x:auto"><table class="tctab"><thead><tr><th>Day</th><th>Start</th><th>Goal</th><th>Risk</th><th>Target</th><th>Done</th></tr></thead><tbody>${rowsDone}${rowsNext}</tbody></table></div>
+    <p class="foot" style="padding:0 14px 12px">Ticked rows show the balance reached. Rows below the current level are a projection from today's balance. If a day ends without the target, that level repeats from the real balance.</p></div>` : "";
+  box.innerHTML = head + settings + table + `<div class="card bot-warn"><p class="note" style="color:inherit"><b>Risk.</b> ${C.growth}% a day for ${C.days} days multiplies the balance about ${(Math.pow(1 + C.growth / 100, C.days)).toFixed(0)} times, so almost every day has to end at its target. Losing days and costs will happen. The table is a plan, not a result.</p></div>`;
+  const msg = $("#tcMsg");
+  $("#tcGo").onclick = async () => {
+    msg.className = "status"; msg.textContent = "";
+    if (C.on) { await tradeSend({ action: "stop" }, msg); return; }
+    await tradeSend({ action: "start", days: +$("#tc_days").value, growth: +$("#tc_g").value, riskPct: +$("#tc_r").value, perDay: +$("#tc_n").value }, msg);
+  };
+}
 /* ---------- navigation ---------- */
-const VIEWS = ["signal", "events", "assistant", "bot", "prop", "rank", "log"];
+const VIEWS = ["signal", "events", "trade", "assistant", "bot", "prop", "rank", "log"];
 function go(v) { if (location.hash !== "#" + v) location.hash = v; else show(); }
 function show() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "signal";
@@ -1950,6 +2008,7 @@ function show() {
   if (v === "events" && !calData) loadCal(); else if (v === "events") renderCal();
   if (v === "log") checkTrades();
   if (v === "bot") startBot(); else stopBot();
+  if (v === "trade") startTrade(); else stopTrade();
   if (v === "prop") renderProp();
   if (v === "rank") startRank(); else stopRank();
   if (v === "events") loadEdge();

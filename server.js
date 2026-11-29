@@ -679,6 +679,7 @@ async function api(req, res, u) {
   }
   if (p === "/api/bot" && req.method === "GET") return send(res, 200, BOT.status());
   if (p === "/api/bot/config" && req.method === "POST") return send(res, 200, await BOT.setConfig(await readBody(req)));
+  if (p === "/api/bot/chal" && req.method === "POST") return send(res, 200, await BOT.chalAction(await readBody(req)));
   if (p === "/api/trade/status") return send(res, 200, await tradeStatus());
   if (p === "/api/trade/order" && req.method === "POST") return send(res, 200, await placeOrder(await readBody(req)));
   if (p === "/api/trade/close" && req.method === "POST") { const b = await readBody(req); if (!b.id) throw new Error("No position id"); return send(res, 200, await closePosition(b.id)); }

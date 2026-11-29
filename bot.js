@@ -36,6 +36,10 @@ const FIELDS = {
   learnMin:      { lo: 10,   hi: 200,  d: 30,   step: 5,    label: 'Learning brain: stacks needed before it may veto (count)', hint: 'The brain studies every finished stack. It is not allowed to veto anything until it has seen this many, and has proven in its own test that it works.' },
   learnThr:      { lo: 0.3,  hi: 0.7,  d: 0.45, step: 0.01, label: 'Learning brain: veto a setup when its win chance is below (0.45 = 45%)', hint: 'Higher is pickier. Only used once the brain is trusted.' },
   learnEps:      { lo: 0,    hi: 50,   d: 10,   step: 5,    label: 'Learning brain: let this % of vetoed setups through so it keeps learning', hint: 'Without a few test trades it could never find out it was wrong about a setup type.' },
+  chalRisk:      { lo: 0,    hi: 100000000, d: 0, step: 0.01, hidden: true, label: 'Challenge: risk per trade ($)', hint: 'Set by the Trade tab.' },
+  chalGoal:      { lo: 0,    hi: 100000000, d: 0, step: 0.01, hidden: true, label: 'Challenge: goal equity', hint: 'Set by the Trade tab.' },
+  dayTrades:     { lo: 0,    hi: 20,   d: 0,    step: 1,    hidden: true, label: 'Challenge: trades per day', hint: 'Set by the Trade tab.' },
+  tpR:           { lo: 0,    hi: 10,   d: 0,    step: 0.1,  hidden: true, label: 'Challenge: reward in x risk', hint: 'Set by the Trade tab.' },
   cooldown:      { lo: 0,    hi: 3600, d: 20,   step: 5,    label: 'Wait after a stack closes (seconds)', hint: 'Pause before the next stack on the same pair.' },
   dayLoss:       { lo: 2,    hi: 90,   d: 25,   step: 1,    label: 'Stop for the day after losing (% of the day-start equity)', hint: 'No new stacks for the rest of the day once equity is this far below where the day began.' },
   ddStop:        { lo: 5,    hi: 90,   d: 40,   step: 1,    label: 'Stop the bot after a drop of (% from the equity peak)', hint: 'Safety stop: the bot switches itself off and (if ticked) closes everything.' },
@@ -159,6 +163,7 @@ module.exports = function makeBot(D) {
     if (b.tel.halted && b.notes.halted !== b.tel.halted) { b.notes.halted = b.tel.halted; if (/stopped|target|drop|day/i.test(b.tel.halted)) msgs.push('CHLOE BOT: ' + b.tel.halted); }
     if (!b.tel.halted) b.notes.halted = '';
     msgs.forEach(m => { try { telegram(m); } catch (e) {} });
+    try { chalTick(b.tel); } catch (e) {}
   }
 
 
@@ -239,7 +244,7 @@ module.exports = function makeBot(D) {
     const b = B(), c = b.cfg, out = [];
     await refreshViews();
     const kv = ['enabled=' + (c.enabled ? 1 : 0), 'reset=' + c.resetN, 'closeAll=' + c.closeN, 'pairs=' + c.pairs.join(',')];
-    KEYS.forEach(k => kv.push(k + '=' + c[k])); Object.keys(FLAGS).forEach(k => kv.push(k + '=' + (c[k] ? 1 : 0)));
+    KEYS.forEach(k => kv.push(k + '=' + (k === 'chalGoal' && chalHold() ? 1 : c[k]))); Object.keys(FLAGS).forEach(k => kv.push(k + '=' + (c[k] ? 1 : 0)));
     out.push('BOTCFG|' + kv.join('|'));
     const now = Date.now(); let hold = '';
     if (c.news && D.inBlackout && D.inBlackout()) hold = 'news blackout around a scheduled release';
@@ -250,6 +255,64 @@ module.exports = function makeBot(D) {
     return out;
   }
 
+
+  /* ---------------- the trading challenge (Trade tab) ----------------
+     Level n: start balance S, goal = growth% of S, risk per trade = riskPct% of the goal, target balance = S + goal.
+     The EA takes at most `perDay` trades a day, sized so each stop risks about the level's risk, with the target set at the
+     reward that makes one win equal the goal. When equity reaches the target (and nothing is open) the level is ticked done,
+     the bot rests until the next UTC day, and the next level starts from the real balance. */
+  const utcDay = () => new Date().toISOString().slice(0, 10);
+  const CH0 = { on: false, finished: false, days: 20, growth: 33, riskPct: 50, perDay: 2, cur: null, done: [], hold: '', startedAt: 0 };
+  function CH() { const b = B(); b.chal = Object.assign({}, CH0, b.chal || {}); b.chal.done = b.chal.done || []; return b.chal; }
+  const chalHold = () => { const h = state.bot && state.bot.chal; return !!(h && h.on && h.hold === utcDay()); };
+  function mkLevel(n, start, h) {
+    const goal = r2(start * h.growth / 100), risk = r2(goal * h.riskPct / 100);
+    return { n, start: r2(start), goal, risk, target: r2(start + goal), day: utcDay() };
+  }
+  function chalApply() {
+    const h = CH(), c = B().cfg;
+    if (h.on && h.cur) {
+      c.chalRisk = h.cur.risk; c.chalGoal = h.cur.target; c.dayTrades = h.perDay;
+      c.tpR = h.riskPct > 0 ? Math.min(10, +(100 / h.riskPct).toFixed(2)) : 2;
+    } else { c.chalRisk = 0; c.chalGoal = 0; c.dayTrades = 0; c.tpR = 0; }
+  }
+  function chalTick(t) {
+    const h = CH(); if (!h.on || !h.cur || !t || !(t.eq > 0)) return;
+    let ch = false; const eq = t.eq, today = utcDay(), flat = !(t.open && t.open.length);
+    if (flat && eq >= h.cur.target) {
+      h.done.push(Object.assign({}, h.cur, { eqDone: r2(eq), doneAt: Date.now() }));
+      if (h.cur.n >= h.days) { h.on = false; h.finished = true; h.cur = null; B().cfg.enabled = false; try { telegram('CHLOE CHALLENGE: all ' + h.days + ' levels are done.'); } catch (e) {} }
+      else { const n = h.cur.n + 1; h.cur = mkLevel(n, eq, h); h.hold = today; try { telegram('CHLOE CHALLENGE: level ' + (n - 1) + ' done at ' + eq.toFixed(2) + '. Level ' + n + ' starts tomorrow, target ' + h.cur.target.toFixed(2) + '.'); } catch (e) {} }
+      ch = true;
+    } else if (flat && h.cur.day !== today && h.hold !== today) {      // a new day on the same level: rebuild it from the real balance
+      h.cur = mkLevel(h.cur.n, eq, h); ch = true;
+    }
+    if (ch) { chalApply(); saveState(); }
+  }
+  async function chalAction(x) {
+    const h = CH(), b = B(), c = b.cfg, err = m => ({ ok: false, error: m });
+    if (x.action === 'stop') { h.on = false; c.enabled = false; chalApply(); await saveState(); return { ok: true }; }
+    if (x.action === 'start') {
+      const eq = b.tel && b.tel.eq || 0; if (!(eq > 0)) return err('Chloe has not seen the account balance yet. Start the EA in MT5 first (the Bot tab shows EA connected).');
+      if (!eaKey()) return err('EA_KEY is not set on the server.');
+      const days = Math.round(num(x.days, 1, 60, h.days)), growth = num(x.growth, 1, 200, h.growth), riskPct = num(x.riskPct, 10, 100, h.riskPct), perDay = Math.round(num(x.perDay, 1, 10, h.perDay));
+      Object.assign(h, { on: true, finished: false, days, growth, riskPct, perDay, done: [], hold: '', startedAt: Date.now() });
+      h.cur = mkLevel(1, eq, h);
+      c.pairs = c.pairs.length ? c.pairs : PAIRS.slice(); c.targetEq = 0; c.ddStop = Math.max(c.ddStop, 60); c.resetN++; c.enabled = true;
+      chalApply(); for (const s of PAIRS) delete b.views[s];
+      await saveState(); return { ok: true };
+    }
+    return err('Unknown action');
+  }
+  function chalView() {
+    const h = CH(), b = B(), t = b.tel, eq = t && t.eq || 0, today = utcDay();
+    const rows = []; let s = h.cur ? h.cur.start : (eq || 0);
+    if (h.cur) for (let n = h.cur.n; n <= h.days; n++) { const L = n === h.cur.n ? h.cur : mkLevel(n, s, h); rows.push({ n, start: L.start, goal: L.goal, risk: L.risk, target: L.target }); s = L.target; }
+    const todayCy = b.cycles.filter(x => new Date(x.at).toISOString().slice(0, 10) === today).length;
+    const openN = t && t.open && t.open.length ? 1 : 0;
+    return { on: h.on, finished: h.finished, days: h.days, growth: h.growth, riskPct: h.riskPct, perDay: h.perDay, cur: h.cur, done: h.done, rows, holdToday: chalHold(), tradesToday: Math.min(h.perDay, todayCy + openN), eq, status: t ? t.status : '', connected: !!(t && Date.now() - t.at < 120000), tpR: b.cfg.tpR, utc: today };
+  }
+
   /* ---------------- page ---------------- */
   function status() {
     const b = B(), c = b.cfg, now = Date.now(), tel = b.tel, eq = tel && tel.eq || 0, lot = tel && tel.lot || c.startLot;
@@ -258,7 +321,7 @@ module.exports = function makeBot(D) {
       focus: focus(), cfg: c, fields: FIELDS, pairs: PAIRS, names: NAME, connected: !!(tel && now - tel.at < 120000), lastSeenSec: tel ? Math.round((now - tel.at) / 1000) : null,
       configured: { ea_key: !!eaKey() }, tel, lot, posTarget: posTarget(eq || c.baseEq, c),
       views: Object.fromEntries(PAIRS.map(s => [s, b.views[s] || null])), preview: Object.fromEntries(PAIRS.map(s => [s, preview(s, eq || c.baseEq, lot)])),
-      learn: learnSummary(), cycles: cy.slice(-15).reverse(), stats: { n: cy.length, wins, losses: cy.length - wins, net, hit: cy.length ? Math.round(wins / cy.length * 100) : 0 },
+      chal: chalView(), learn: learnSummary(), cycles: cy.slice(-15).reverse(), stats: { n: cy.length, wins, losses: cy.length - wins, net, hit: cy.length ? Math.round(wins / cy.length * 100) : 0 },
     };
   }
   async function setConfig(b0) {
@@ -279,5 +342,5 @@ module.exports = function makeBot(D) {
     await saveState(); return { ok: true };
   }
 
-  return { init, ingest, lines, status, setConfig, scoreView, posTarget, FIELDS, PAIRS, NAME, _t: { applyLearner, learnClose, learnSummary, L } };
+  return { init, ingest, lines, status, setConfig, chalAction, scoreView, posTarget, FIELDS, PAIRS, NAME, _t: { applyLearner, learnClose, learnSummary, L } };
 };
