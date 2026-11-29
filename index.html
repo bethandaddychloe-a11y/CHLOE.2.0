@@ -314,6 +314,11 @@ details.more summary{cursor:pointer;font-size:13px;color:var(--accent)}
       <div id="tradeLive"></div>
     </section>
 
+    <!-- PROOF -->
+    <section class="view" id="v-proof" aria-label="Proof of results">
+      <div id="proofLive"></div>
+    </section>
+
     <!-- BOT -->
     <section class="view" id="v-bot" aria-label="Scalping bot">
       <div id="botLive"></div>
@@ -350,7 +355,7 @@ details.more summary{cursor:pointer;font-size:13px;color:var(--accent)}
     <button class="tab" data-v="events" type="button"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Events</button>
     <button class="tab" data-v="trade" type="button"><svg viewBox="0 0 24 24"><path d="M4 18l5-6 4 3 7-9"/><path d="M15 6h5v5"/></svg>Trade</button>
     <button class="tab" data-v="bot" type="button"><svg viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="2"/><path d="M12 8V4M9 13h.01M15 13h.01M9 16h6"/></svg>Bot</button>
-    <button class="tab" data-v="prop" type="button"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Prop</button>
+    <button class="tab" data-v="proof" type="button"><svg viewBox="0 0 24 24"><path d="M5 13l4 4 10-11"/><path d="M4 20h16"/></svg>Proof</button>
     <button class="tab" data-v="rank" type="button"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>Rank</button>
     <button class="tab" data-v="log" type="button"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9"/></svg>Log</button>
   </div></nav>
@@ -373,9 +378,6 @@ const PAIRS = {
   XAUUSD: { sub: "Gold", sym: "XAU/USD", dec: 2, unit: "$", pip: 1, vpp: () => 100, macro: { usd: -0.6, bond: 0.4 }, need: ["UUP"] },
   BTCUSD: { sub: "Bitcoin", sym: "BTC/USD", dec: 1, unit: "$", pip: 1, vpp: () => 1, macro: { usd: -0.4, risk: 0.6 }, need: ["UUP", "QQQ"] },
   NASDAQ: { sub: "Nasdaq-100", sym: "QQQ", dec: 1, unit: "$", pip: 1, vpp: null, macro: { usd: -0.3, bond: 0.7 }, need: ["UUP"] },
-  USDCAD: { sub: "Dollar-Loonie", sym: "USD/CAD", dec: 5, unit: "pips", pip: 0.0001, vpp: p => 100000 / p, macro: { usd: 0.8 }, need: ["UUP"] },
-  AUDUSD: { sub: "Aussie-Dollar", sym: "AUD/USD", dec: 5, unit: "pips", pip: 0.0001, vpp: () => 100000, macro: { usd: -0.8 }, need: ["UUP"] },
-  USDJPY: { sub: "Dollar-Yen", sym: "USD/JPY", dec: 3, unit: "pips", pip: 0.01, vpp: p => 100000 / p, macro: { usd: 0.8 }, need: ["UUP"] },
 };
 const PROXY_NAME = { UUP: "Dollar (UUP)", TLT: "Long bonds (TLT)", QQQ: "Nasdaq (QQQ)" };
 const OPT = { XAUUSD: { sym: "GLD", sign: 1 }, BTCUSD: { sym: "IBIT", sign: 1 }, NASDAQ: { sym: "QQQ", sign: 1 } };
@@ -536,7 +538,7 @@ async function loadEdge(force) {
   try { edgeData = await api("/api/newsedge"); edgeAt = Date.now(); edgeErr = ""; rememberEdge(); scoreEdge(); } catch (e) { if (e.locked) { showUnlock(); } edgeErr = e.message || "unavailable"; }
   renderEdge();
 }
-const SIX = ["XAUUSD", "BTCUSD", "NASDAQ", "USDCAD", "USDJPY", "AUDUSD"], SIXN = { XAUUSD: "Gold", BTCUSD: "Bitcoin", NASDAQ: "Nasdaq", USDCAD: "USDCAD", USDJPY: "USDJPY", AUDUSD: "AUDUSD" };
+const SIX = ["XAUUSD", "BTCUSD", "NASDAQ"], SIXN = { XAUUSD: "Gold", BTCUSD: "Bitcoin", NASDAQ: "Nasdaq" };
 function leanWord(v) { const a = Math.abs(v); if (a < 0.05) return { d: "NO EDGE", c: "wait", s: "" }; return { d: v > 0 ? "BUY" : "SELL", c: v > 0 ? "buy" : "sell", s: a < 0.15 ? "weak" : a < 0.3 ? "moderate" : "strong" }; }
 const evWhen = t => new Date(t).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
 function edgeEvent(e, only) {
@@ -603,7 +605,7 @@ function renderBrain() {
 
 /* ---------- Chloe researches the market herself, then checks whether she was right ---------- */
 let research = store.get("c2.research", null), rlog = store.get("c2.rlog", []), researching = false;
-const RPAIRS = ["XAUUSD", "BTCUSD", "NASDAQ", "USDCAD", "USDJPY", "AUDUSD"], RN = { XAUUSD: "Gold", BTCUSD: "Bitcoin", NASDAQ: "Nasdaq-100", USDCAD: "USD/CAD", USDJPY: "USD/JPY", AUDUSD: "AUD/USD" };
+const RPAIRS = ["XAUUSD", "BTCUSD", "NASDAQ"], RN = { XAUUSD: "Gold", BTCUSD: "Bitcoin", NASDAQ: "Nasdaq-100" };
 function researchRecord() { let hit = 0, miss = 0; const by = {}; for (const r of rlog) for (const p in (r.scored || {})) { const s = r.scored[p]; if (s.res === "hit") hit++; else if (s.res === "miss") miss++; } return { hit, miss, n: hit + miss }; }
 function researchAdj(key) {   // only trusted once her own record on past calls is good enough
   const r = researchRecord(); if (!research || !research.pairs[key] || Date.now() - research.at > 26 * 3600000 || r.n < 10 || r.hit / r.n < 0.55) return 0;
@@ -918,7 +920,7 @@ function renderSignal() {
   </section>
   ${A.blocked ? `<section class="card" style="border-color:var(--warn)"><p class="note" style="color:var(--warn)"><b>Stand aside.</b> ${esc(A.blocked.cur)} ${esc(A.blocked.title)} ${A.blocked.mins >= 0 ? "lands in " + A.blocked.mins + " minutes" : "came out " + (-A.blocked.mins) + " minutes ago"}. The analysts would have said ${A.net > 0 ? "BUY" : "SELL"}, but price is too jumpy around big news, so this shows WAIT. Run again about 20 minutes after the release.</p></section>` : ""}
   ${A.drv ? driversCard(A) : ""}
-  <section class="card" id="hiveCard" aria-label="Analysts hive"></section>
+  <section class="card" id="hiveCard" hidden aria-label="Analysts hive"></section>
   <section class="card" id="chartCard" aria-label="Chart"></section>
   <section class="card" id="brainCard" aria-label="What Chloe has learned"></section>
   <section class="card" id="researchCard" aria-label="Chloe research"></section>
@@ -1504,8 +1506,8 @@ const sgnOf = d => { d = String(d || "").toUpperCase(); return d === "BUY" ? 1 :
 const hm = t => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const rel = ms => { const m = Math.round(ms / 60000), a = Math.abs(m), t = a < 60 ? a + "m" : a < 1440 ? Math.floor(a / 60) + "h " + (a % 60) + "m" : Math.floor(a / 1440) + "d " + Math.floor((a % 1440) / 60) + "h " + (a % 60) + "m"; return m < 0 ? t + " ago" : t; };
 const CTRY = { USD: "US", EUR: "EU", GBP: "UK", JPY: "JP", AUD: "AU", NZD: "NZ", CAD: "CA", CHF: "CH" };
-const REL = { USD: ["XAUUSD", "BTCUSD", "NASDAQ", "USDCAD", "USDJPY", "AUDUSD"], EUR: [], GBP: [], JPY: ["USDJPY"], AUD: ["AUDUSD"], NZD: ["AUDUSD"], CAD: ["USDCAD"], CHF: [] };
-const RELX = Object.assign({}, REL, { EUR: ["XAUUSD", "NASDAQ", "USDCAD"], GBP: ["XAUUSD", "NASDAQ", "USDCAD"], JPY: ["USDJPY", "XAUUSD", "NASDAQ"], CHF: ["XAUUSD", "NASDAQ", "USDCAD"], USD: ["XAUUSD", "BTCUSD", "NASDAQ", "USDCAD", "USDJPY", "AUDUSD"] });   // pairs shown in a release's reaction table
+const REL = { USD: ["XAUUSD", "BTCUSD", "NASDAQ"], EUR: [], GBP: [], JPY: [], AUD: [], NZD: [], CAD: [], CHF: [] };
+const RELX = Object.assign({}, REL, { EUR: ["XAUUSD", "NASDAQ"], GBP: ["XAUUSD", "NASDAQ"], JPY: ["XAUUSD", "NASDAQ"], CHF: ["XAUUSD", "NASDAQ"], USD: ["XAUUSD", "BTCUSD", "NASDAQ"] });   // pairs shown in a release's reaction table
 function evTag(t) {
   if (/cpi|inflation|ppi|pce|price/i.test(t)) return "Inflation";
   if (/non-farm|nonfarm|employment|unemployment|payroll|jobless|claims|adp|jobs/i.test(t)) return "Jobs";
@@ -1746,7 +1748,8 @@ function buildBotSettings() {
   const pairs = B.pairs.map(s => `<label class="check"><input type="checkbox" data-p="${s}" ${c.pairs.includes(s) ? "checked" : ""}>${esc(B.names[s] || s)}</label>`).join("");
   set.innerHTML = `<div class="card bot-cfg"><p class="eyebrow">Settings</p>
     <div class="bot-row" style="margin:8px 0">${pairs}</div>
-    <div class="fields">${fields}</div>
+    <details class="adv" style="margin-top:6px"><summary style="cursor:pointer;font-size:13px;color:var(--muted);padding:6px 0">Advanced settings. Leave these alone while you collect results.</summary>
+    <div class="fields" style="margin-top:8px">${fields}</div>
     <div style="display:grid;gap:8px;margin-top:10px"><label class="check"><input type="checkbox" id="bo_closeOnStop" ${c.closeOnStop ? "checked" : ""}>Close everything when a safety stop triggers</label><label class="check"><input type="checkbox" id="bo_fast" ${c.fast ? "checked" : ""}>Fast mode: read the 1 minute chart live (off = 5 minute chart, slower)</label><label class="check"><input type="checkbox" id="bo_news" ${c.news ? "checked" : ""}>Pause new stacks around major news</label><label class="check"><input type="checkbox" id="bo_learn" ${c.learn ? "checked" : ""}>Learning brain: skip setups that look like past losers (only once it has proven itself)</label></div>
     <div class="actions"><button class="btn primary" id="boSave" type="button">Save settings</button></div><p class="status" id="boSaveMsg" role="status"></p></div>
     <div class="card" style="margin-top:10px"><p class="eyebrow">How it works</p>
@@ -1856,7 +1859,7 @@ function renderProp() {
 /* ---------- relative strength: which pair and currency is out-performing, and why ---------- */
 let rankInfo = null, rankTimer = null, rankPer = store.get("c2.rankPer", "ret5"), rankNote = null;
 const RANK_PER = { ret1: "1 day", ret5: "5 days", ret20: "20 days" };
-const FXC = ["USD", "JPY", "CAD", "AUD"], FXP = ["USDJPY", "USDCAD", "AUDUSD"];
+const FXC = ["USD"], FXP = [];
 function startRank() { loadRank(); if (!rankTimer) rankTimer = setInterval(() => { if (location.hash === "#rank" && !document.hidden && rankInfo && (rankInfo.running || rankInfo.ready < rankInfo.total)) loadRank(); }, 15000); }
 function stopRank() { if (rankTimer) { clearInterval(rankTimer); rankTimer = null; } }
 async function loadRank() {
@@ -1893,10 +1896,10 @@ function renderRank() {
     ${B.ready < B.total ? `<p class="status">Loaded ${B.ready} of ${B.total} pairs${B.err ? " (" + esc(B.err) + ")" : ""}. More are on the way.</p>` : ""}
     <div class="rk">${rows.map(r => bar(r.k, r.v, mx)).join("")}</div>
     <p class="foot">Change in the daily close over ${RANK_PER[key]}. Green is rising and red is falling. Nasdaq uses the QQQ fund. </p></div>
-    <div class="card" style="margin-bottom:10px"><p class="eyebrow">Currency strength</p>
+    ${cs.length >= 3 ? `    <div class="card" style="margin-bottom:10px"><p class="eyebrow">Currency strength</p>
     <div class="rk" style="margin-top:8px">${cs.map(x => bar(x.c, x.v, cmx)).join("")}</div>
     ${pairIdea ? `<p class="note" style="margin-top:8px">${pairIdea}</p>` : ""}
-    <p class="foot">Each currency's average move against the others in your forex pairs (USD, JPY, CAD, AUD). A strong currency against a weak one is where trends tend to be cleanest.</p></div>
+    <p class="foot">Each currency's average move against the others in your forex pairs (USD, JPY, CAD, AUD). A strong currency against a weak one is where trends tend to be cleanest.</p></div>` : ""}
     <div class="card" style="margin-bottom:10px"><p class="eyebrow">Why: leaders</p>${top.map(r => why(r, "buy")).join("")}</div>
     <div class="card" style="margin-bottom:10px"><p class="eyebrow">Why: laggards</p>${bot.map(r => why(r, "sell")).join("")}</div>
     <div class="card"><p class="eyebrow">What is behind it in the news</p>
@@ -1999,8 +2002,48 @@ function renderTrade() {
     await tradeSend({ action: "start", days: +$("#tc_days").value, growth: +$("#tc_g").value, riskPct: +$("#tc_r").value, perDay: +$("#tc_n").value }, msg);
   };
 }
+
+/* ---------- proof: every signal Chloe gives is scored, so the edge can be judged on real numbers ---------- */
+let proofTimer = null, proofInfo = null;
+function startProof() { loadProof(); if (!proofTimer) proofTimer = setInterval(() => { if (location.hash === "#proof" && !document.hidden) loadProof(); }, 15000); }
+function stopProof() { if (proofTimer) { clearInterval(proofTimer); proofTimer = null; } }
+async function loadProof() {
+  const box = $("#proofLive"); if (!proofInfo) box.innerHTML = `<div class="card"><p class="status">Loading…</p></div>`;
+  try { proofInfo = await api("/api/bot"); }
+  catch (e) { if (e.locked) { showUnlock(); box.innerHTML = `<div class="card"><p class="status err">Enter your access code first.</p></div>`; return; } box.innerHTML = `<div class="card"><p class="status err">${esc(e.message || "Could not reach the server")}</p></div>`; return; }
+  renderProof();
+}
+function renderProof() {
+  const P = proofInfo.proof, box = $("#proofLive"); if (!P) { box.innerHTML = `<div class="card"><p class="status err">Update server.js and bot.js on Render to see this tab.</p></div>`; return; }
+  const A = P.all, R = x => x == null ? "–" : (x > 0 ? "+" : "") + x.toFixed(2) + "R", nm = k => P.names[k] || k;
+  const chip = g => `<span class="chip ${g.tone}">${esc(g.verdict)}</span>`;
+  const pct = Math.min(100, Math.round(A.n / P.target * 100));
+  const rows = list => list.map(g => `<tr><td>${esc(nm(g.key))}</td><td>${g.n}</td><td>${g.n ? g.win + "%" : "–"}</td><td class="${g.avgR > 0 ? "buy" : g.avgR < 0 ? "sell" : ""}">${R(g.avgR)}</td><td style="text-align:left;white-space:normal;min-width:90px">${chip(g).replace('class="chip', 'style="white-space:normal;font-size:11px;display:inline-block" class="chip')}</td></tr>`).join("");
+  const tbl = (title, list) => `<div class="card" style="margin-bottom:10px;padding:0"><p class="eyebrow" style="padding:12px 14px 0">${title}</p><div style="overflow-x:auto"><table class="tctab"><thead><tr><th>${title.split(" ").pop()}</th><th>Signals</th><th>Win</th><th>Avg</th><th style="text-align:left">Verdict</th></tr></thead><tbody>${rows(list)}</tbody></table></div></div>`;
+  let spark = "";
+  if (P.curve.length > 1) {
+    const c = P.curve, W = 340, H = 90, lo = Math.min(0, ...c), hi = Math.max(0, ...c), sp = hi - lo || 1, x = i => 6 + i / (c.length - 1) * (W - 12), y = v => 8 + (hi - v) / sp * (H - 16);
+    spark = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block;margin-top:8px" role="img" aria-label="Running total of every scored signal in R"><line x1="6" x2="${W - 6}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)" stroke-dasharray="3 3"/><polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${c.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1)).join(" ")}"/></svg><p class="note">Running total of all scored signals: ${R(c[c.length - 1])}. Above the dashed line is profit.</p>`;
+  }
+  const recent = P.recent.length ? P.recent.map(x => `<div class="bot-row"><b>${esc(nm(x.sym))}</b><span class="${x.dir === "BUY" ? "buy" : "sell"}">${esc(x.dir)}</span><span class="note">score ${x.score} · ${esc(x.sess)}</span><span class="r ${x.R > 0 ? "buy" : "sell"}">${R(x.R)} ${esc(x.out)}</span></div>`).join("") : `<p class="note">Nothing scored yet. Signals are scored automatically while the Expert Advisor is connected to the server.</p>`;
+  const ci = A.n >= 2 ? `Likely range ${R(A.lo)} to ${R(A.hi)}` : "";
+  box.innerHTML = `
+    <div class="card" style="margin-bottom:10px"><p class="eyebrow">Proof · rules ${esc(P.ver)}</p>
+      <div class="bot-row" style="margin:6px 0">${chip(A)}<span class="chip">${A.n} of ${P.target} signals</span><span class="chip">${P.open} being followed</span></div>
+      <div style="height:8px;background:var(--surface-2);border-radius:4px;overflow:hidden"><i style="display:block;height:100%;width:${pct}%;background:var(--accent)"></i></div>
+      <dl class="stats" style="margin-top:10px"><div class="stat"><dt>Avg per signal</dt><dd class="${A.avgR > 0 ? "buy" : A.avgR < 0 ? "sell" : ""}">${R(A.avgR)}</dd></div><div class="stat"><dt>Win rate</dt><dd>${A.n ? A.win + "%" : "–"}</dd></div><div class="stat"><dt>Profit factor</dt><dd>${A.pf == null ? "–" : A.pf}</dd></div></dl>
+      <p class="note" style="margin-top:6px">${ci}${A.n >= 2 ? ". " : ""}Edge counts as proven when the whole range is above zero, after about ${P.target} signals.</p>
+      ${P.halves ? `<p class="note">First half ${R(P.halves.first.avgR)}, second half ${R(P.halves.second.avgR)}. A real edge keeps working in both.</p>` : ""}
+      ${spark}</div>
+    ${P.changed ? `<div class="card bot-warn" style="margin-bottom:10px"><p class="note" style="color:inherit"><b>Settings changed.</b> Some tuning settings differ from when ${esc(P.ver)} began, so new results mix two rule sets. Start a new version to keep the numbers clean.</p><div class="actions" style="margin-top:8px"><button class="btn" id="pfNew" type="button">Start a new version</button></div></div>` : ""}
+    ${tbl("By pair", P.pairs)}${tbl("By session", P.sessions)}${tbl("By signal score", P.scores)}
+    <div class="card" style="margin-bottom:10px"><p class="eyebrow">Real trades in ${esc(P.ver)}</p><p class="note" style="margin-top:4px">${P.real.n} stacks, ${P.real.wins} won, net ${botMoney(P.real.net)}. These are the trades the bot actually took, in dollars.</p></div>
+    <div class="card" style="margin-bottom:10px"><p class="eyebrow">Latest scored signals</p>${recent}</div>
+    <div class="card"><p class="foot" style="margin:0">How it is scored: each BUY or SELL signal records the entry price, a stop the same size the bot uses, and a target at twice the stop. The 1 minute candles after it decide which is hit first. 1R is the stop distance. If one candle touches both, it counts as a loss. A signal still open after 4 hours closes at its price. A spread cost is taken off every result (gold 0.25, Bitcoin 20, Nasdaq 1.5, in price points). Signals during news blackouts are skipped. Keep the rules unchanged while this fills up.</p></div>`;
+  const nb = $("#pfNew"); if (nb) twoTap(nb, async () => { try { await api("/api/bot/proof", { method: "POST", body: JSON.stringify({ action: "newver" }) }); await loadProof(); } catch (e) { alert(e.message || "Not saved"); } });
+}
 /* ---------- navigation ---------- */
-const VIEWS = ["signal", "events", "trade", "assistant", "bot", "prop", "rank", "log"];
+const VIEWS = ["signal", "events", "trade", "assistant", "bot", "prop", "proof", "rank", "log"];
 function go(v) { if (location.hash !== "#" + v) location.hash = v; else show(); }
 function show() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "signal";
@@ -2009,6 +2052,7 @@ function show() {
   if (v === "log") checkTrades();
   if (v === "bot") startBot(); else stopBot();
   if (v === "trade") startTrade(); else stopTrade();
+  if (v === "proof") startProof(); else stopProof();
   if (v === "prop") renderProp();
   if (v === "rank") startRank(); else stopRank();
   if (v === "events") loadEdge();

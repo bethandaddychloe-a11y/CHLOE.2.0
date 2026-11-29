@@ -45,7 +45,7 @@ const FIELDS = {
   ddStop:        { lo: 5,    hi: 90,   d: 40,   step: 1,    label: 'Stop the bot after a drop of (% from the equity peak)', hint: 'Safety stop: the bot switches itself off and (if ticked) closes everything.' },
   targetEq:      { lo: 0,    hi: 100000000, d: 0, step: 10,  label: 'Target equity ($, 0 = none)', hint: 'The bot stops and (if ticked) closes everything when equity reaches this.' },
 };
-const FLAGS = { closeOnStop: true, news: true, fast: true, learn: true };
+const FLAGS = { closeOnStop: true, news: true, fast: true, learn: false };
 const KEYS = Object.keys(FIELDS);
 
 module.exports = function makeBot(D) {
@@ -59,6 +59,10 @@ module.exports = function makeBot(D) {
     Object.keys(FLAGS).forEach(k => { b.cfg[k] = b.cfg[k] == null ? FLAGS[k] : !!b.cfg[k]; });
     b.cfg.pairs = (b.cfg.pairs || []).filter(s => PAIRS.includes(s));
     if (!b.cfg.migNas) { b.cfg.migNas = true; if (!b.cfg.pairs.includes('USTEC')) b.cfg.pairs.push('USTEC'); }   // USDJPY was replaced by Nasdaq
+    if (!b.cfg.migV2) {      // one-time: the learner is an experiment (off until the Proof tab shows it helps), and weak signals are skipped
+      b.cfg.migV2 = true; b.cfg.learn = false; if (b.cfg.minScore < 55) b.cfg.minScore = 55;
+      if (b.sig) b.sig.cfgSig = TUNE.map(k => k + '=' + b.cfg[k]).join('|');
+    }
     b.views = b.views || {}; b.cycles = b.cycles || []; b.seen = b.seen || []; b.tel = b.tel || null; b.notes = b.notes || {};
     return b;
   }
@@ -131,9 +135,16 @@ module.exports = function makeBot(D) {
     const v = scoreView(c5, c1, cH, bias, scalp, c.minScore); v.at = Date.now(); v.hasM1 = !!c1; v.hasH1 = !!cH;
     return v;
   }
+  /* spreads are wide in the first minutes after the London and New York opens (both summer and winter clock times are covered) */
+  function quietOpen(v) {
+    const d = new Date(), h = d.getUTCHours(), m = d.getUTCMinutes();
+    if (v && v.dir !== 'WAIT' && (((h === 7 || h === 8) && m < 10) || ((h === 13 || h === 14) && m >= 30 && m < 40))) return Object.assign({}, v, { dir: 'WAIT', reason: 'first minutes after a session open: spreads are wide, waiting' });
+    return v;
+  }
   async function refreshViews() {
     const b = B(); let any = false;
-    for (const sym of PAIRS) { const old = b.views[sym]; if (old && Date.now() - old.at < 10000) continue; try { b.views[sym] = applyLearner(sym, await viewFor(sym)); any = true; } catch (e) { b.views[sym] = { dir: 'WAIT', score: 0, atr: 0, parts: [], reason: 'analysis error: ' + e.message, at: Date.now() }; } }
+    for (const sym of PAIRS) { const old = b.views[sym]; if (old && Date.now() - old.at < 10000) continue; try { b.views[sym] = quietOpen(applyLearner(sym, await viewFor(sym))); any = true; } catch (e) { b.views[sym] = { dir: 'WAIT', score: 0, atr: 0, parts: [], reason: 'analysis error: ' + e.message, at: Date.now() }; } }
+    try { scorerStep(); } catch (e) { console.log('scorer: ' + e.message); }
     return any;
   }
 
@@ -155,7 +166,7 @@ module.exports = function makeBot(D) {
     for (const c of (Array.isArray(t.cyc) ? t.cyc : []).slice(-10)) {
       const id = String(c.id); if (!id || b.seen.includes(id)) continue;
       b.seen.push(id); if (b.seen.length > 200) b.seen = b.seen.slice(-200);
-      const row = { id, sym: String(c.sym), dir: String(c.dir), lots: +c.lots, n: +c.n, net: r2(+c.net || 0), at: +c.at || Date.now(), lotAfter: +c.lotAfter || 0 };
+      const row = { ver: SG().ver, id, sym: String(c.sym), dir: String(c.dir), lots: +c.lots, n: +c.n, net: r2(+c.net || 0), at: +c.at || Date.now(), lotAfter: +c.lotAfter || 0 };
       try { learnClose(row); } catch (e) {}
       b.cycles.push(row); if (b.cycles.length > 150) b.cycles = b.cycles.slice(-150);
       msgs.push('CHLOE BOT: ' + (NAME[row.sym] || row.sym) + ' ' + row.dir + ' stack of ' + row.n + ' x ' + row.lots.toFixed(2) + ' closed ' + (row.net >= 0 ? '+' : '') + row.net.toFixed(2) + '. Next lot ' + (row.lotAfter ? row.lotAfter.toFixed(2) : '-') + '. Equity ' + (b.tel.eq ? b.tel.eq.toFixed(2) : '-') + '.');
@@ -313,6 +324,77 @@ module.exports = function makeBot(D) {
     return { on: h.on, finished: h.finished, days: h.days, growth: h.growth, riskPct: h.riskPct, perDay: h.perDay, cur: h.cur, done: h.done, rows, holdToday: chalHold(), tradesToday: Math.min(h.perDay, todayCy + openN), eq, status: t ? t.status : '', connected: !!(t && Date.now() - t.at < 120000), tpR: b.cfg.tpR, utc: today };
   }
 
+  /* ---------------- proof: every signal is scored, not only the trades that were taken ----------------
+     Each time the analysts give a BUY or SELL, Chloe writes down the entry price, a stop (same size the bot uses) and a target at 2x the stop,
+     then follows the 1 minute candles that come after. Whichever is hit first decides the result in R (1R = the stop distance).
+     A candle that touches both counts as a loss. A signal that is still open after 4 hours is closed at its price. A small spread cost is taken off every result. */
+  const ENGINE_VER = 'v1', COST = { XAUUSD: 0.25, BTCUSD: 20, USTEC: 1.5 }, TUNE = ['minScore', 'slAtr', 'slMin', 'trigger', 'beAt', 'giveBack', 'fast'];
+  const sessOf = t => { const h = new Date(t).getUTCHours(); return h < 7 ? 'Asia' : h < 12 ? 'London' : h < 21 ? 'New York' : 'Late'; };
+  const tsOf = c => Date.parse(String(c.t).replace(' ', 'T') + 'Z');
+  function SG() {
+    const b = B(); b.sig = b.sig || {}; const g = b.sig;
+    g.open = g.open || []; g.done = g.done || []; g.last = g.last || {}; g.ver = g.ver || ENGINE_VER; g.verAt = g.verAt || Date.now();
+    if (!g.cfgSig) g.cfgSig = tuneSig(); g.nVer = g.nVer || 1; return g;
+  }
+  const tuneSig = () => { const c = B().cfg; return TUNE.map(k => k + '=' + c[k]).join('|'); };
+  function scorerStep() {
+    const b = B(), g = SG(), c = b.cfg, now = Date.now(); let ch = false;
+    // 1. resolve open signals
+    for (let i = g.open.length - 1; i >= 0; i--) {
+      const o = g.open[i], cs = D.brokerGet(o.sym, 'M1', 600); if (!cs) { if (now - o.t > 12 * 3600000) { g.open.splice(i, 1); ch = true; } continue; }
+      const risk = Math.abs(o.entry - o.sl), cost = (COST[o.sym] || 0) / risk, from = Math.ceil(o.t / 60000) * 60000; let res = null, lastC = null;
+      for (const k of cs) {
+        const ts = tsOf(k); if (!(ts >= from)) continue; lastC = k;
+        const hitSl = o.dir === 'BUY' ? k.l <= o.sl : k.h >= o.sl, hitTp = o.dir === 'BUY' ? k.h >= o.tp : k.l <= o.tp;
+        if (hitSl) { res = { R: -1 - cost, out: 'loss' }; break; }
+        if (hitTp) { res = { R: 2 - cost, out: 'win' }; break; }
+        if (ts + 60000 - o.t >= 4 * 3600000) { const r = (o.dir === 'BUY' ? k.c - o.entry : o.entry - k.c) / risk; res = { R: r - cost, out: 'timeout' }; break; }
+      }
+      if (res) { g.done.push({ id: o.id, sym: o.sym, dir: o.dir, t: o.t, score: o.score, sess: o.sess, ver: o.ver, R: +res.R.toFixed(3), out: res.out }); g.open.splice(i, 1); ch = true; }
+    }
+    if (g.done.length > 1500) g.done = g.done.slice(-1500);
+    // 2. record fresh signals
+    const blackout = c.news && D.inBlackout && D.inBlackout();
+    for (const sym of PAIRS) {
+      const v = b.views[sym]; if (!v || (v.dir !== 'BUY' && v.dir !== 'SELL') || !(v.atr > 0) || now - v.at > 60000 || blackout) continue;
+      if (g.last[sym] && now - g.last[sym] < 10 * 60000) continue;
+      if (g.open.filter(o => o.sym === sym).length >= 3) continue;
+      const m1 = D.brokerGet(sym, 'M1', 60); if (!m1) continue;
+      const last = m1[m1.length - 1], px = last.c, ts = tsOf(last); if (!(px > 0) || !isFinite(ts) || now - ts > 150000) continue;
+      const vpu = VPU[sym](px), trig = c.trigger / (vpu * 0.01), sl = Math.max(c.slAtr * v.atr, c.slMin * trig); if (!(sl > 0)) continue;
+      const buy = v.dir === 'BUY';
+      g.open.push({ id: sym + now, sym, dir: v.dir, t: now, entry: px, sl: buy ? px - sl : px + sl, tp: buy ? px + 2 * sl : px - 2 * sl, score: Math.round(Math.abs(v.score)), sess: sessOf(now), ver: g.ver });
+      g.last[sym] = now; ch = true;
+    }
+    if (g.open.length > 60) g.open = g.open.slice(-60);
+    if (ch) saveState();
+  }
+  function grp(rows) {
+    const n = rows.length; if (!n) return { n: 0, wins: 0, win: null, avgR: null, pf: null, lo: null, hi: null, verdict: 'no results yet', tone: 'wait' };
+    const Rs = rows.map(x => x.R), m = Rs.reduce((a, b) => a + b, 0) / n, sd = n > 1 ? Math.sqrt(Rs.reduce((a, b) => a + (b - m) ** 2, 0) / (n - 1)) : 0, se = sd / Math.sqrt(n);
+    const gw = Rs.filter(x => x > 0).reduce((a, b) => a + b, 0), gl = -Rs.filter(x => x < 0).reduce((a, b) => a + b, 0), wins = rows.filter(x => x.R > 0).length;
+    const lo = m - 1.96 * se, hi = m + 1.96 * se; let verdict, tone;
+    if (n < 30) { verdict = 'too early (under 30)'; tone = 'wait'; }
+    else if (lo > 0) { verdict = 'edge looks real'; tone = 'buy'; }
+    else if (hi < 0) { verdict = 'losing'; tone = 'sell'; }
+    else if (m > 0) { verdict = 'positive, not proven yet'; tone = 'wait'; }
+    else { verdict = 'negative, not proven yet'; tone = 'wait'; }
+    return { n, wins, win: Math.round(wins / n * 100), avgR: +m.toFixed(3), pf: gl > 0 ? +(gw / gl).toFixed(2) : null, lo: +lo.toFixed(3), hi: +hi.toFixed(3), verdict, tone };
+  }
+  function proofView() {
+    const g = SG(), cur = g.done.filter(x => x.ver === g.ver), bucket = x => x.score >= 80 ? '80 and up' : x.score >= 60 ? '60 to 79' : 'under 60';
+    const by = (keys, f) => keys.map(k => Object.assign({ key: k }, grp(cur.filter(x => f(x) === k))));
+    let cum = 0; const curve = cur.slice(-300).map(x => (cum = +(cum + x.R).toFixed(2)));
+    const h = Math.floor(cur.length / 2), first = grp(cur.slice(0, h)), second = grp(cur.slice(h));
+    const cy = B().cycles.filter(x => x.ver === g.ver || !x.ver), real = { n: cy.length, wins: cy.filter(x => x.net > 0).length, net: r2(cy.reduce((a, x) => a + x.net, 0)) };
+    return { ver: g.ver, since: g.verAt, changed: g.cfgSig !== tuneSig(), open: g.open.length, all: grp(cur), pairs: by(PAIRS, x => x.sym), sessions: by(['Asia', 'London', 'New York', 'Late'], x => x.sess), scores: by(['under 60', '60 to 79', '80 and up'], bucket), halves: cur.length >= 60 ? { first, second } : null, curve, recent: cur.slice(-8).reverse(), real, target: 300, names: NAME };
+  }
+  async function proofAction(x) {
+    const g = SG();
+    if (x.action === 'newver') { g.nVer++; g.ver = 'v' + g.nVer; g.verAt = Date.now(); g.cfgSig = tuneSig(); g.open = []; await saveState(); return { ok: true }; }
+    return { ok: false, error: 'Unknown action' };
+  }
+
   /* ---------------- page ---------------- */
   function status() {
     const b = B(), c = b.cfg, now = Date.now(), tel = b.tel, eq = tel && tel.eq || 0, lot = tel && tel.lot || c.startLot;
@@ -321,7 +403,7 @@ module.exports = function makeBot(D) {
       focus: focus(), cfg: c, fields: FIELDS, pairs: PAIRS, names: NAME, connected: !!(tel && now - tel.at < 120000), lastSeenSec: tel ? Math.round((now - tel.at) / 1000) : null,
       configured: { ea_key: !!eaKey() }, tel, lot, posTarget: posTarget(eq || c.baseEq, c),
       views: Object.fromEntries(PAIRS.map(s => [s, b.views[s] || null])), preview: Object.fromEntries(PAIRS.map(s => [s, preview(s, eq || c.baseEq, lot)])),
-      chal: chalView(), learn: learnSummary(), cycles: cy.slice(-15).reverse(), stats: { n: cy.length, wins, losses: cy.length - wins, net, hit: cy.length ? Math.round(wins / cy.length * 100) : 0 },
+      proof: proofView(), chal: chalView(), learn: learnSummary(), cycles: cy.slice(-15).reverse(), stats: { n: cy.length, wins, losses: cy.length - wins, net, hit: cy.length ? Math.round(wins / cy.length * 100) : 0 },
     };
   }
   async function setConfig(b0) {
@@ -342,5 +424,5 @@ module.exports = function makeBot(D) {
     await saveState(); return { ok: true };
   }
 
-  return { init, ingest, lines, status, setConfig, chalAction, scoreView, posTarget, FIELDS, PAIRS, NAME, _t: { applyLearner, learnClose, learnSummary, L } };
+  return { init, ingest, lines, status, setConfig, chalAction, proofAction, scoreView, posTarget, FIELDS, PAIRS, NAME, _t: { scorerStep, SG, applyLearner, learnClose, learnSummary, L } };
 };

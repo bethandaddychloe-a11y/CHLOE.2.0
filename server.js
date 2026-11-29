@@ -517,7 +517,7 @@ async function tvRoute(req, res) {
 }
 
 /* ---------- relative strength: which pair and which currency is outperforming ---------- */
-const PERF = { XAUUSD: "XAU/USD", BTCUSD: "BTC/USD", NASDAQ: "QQQ", USDCAD: "USD/CAD", USDJPY: "USD/JPY", AUDUSD: "AUD/USD" };
+const PERF = { XAUUSD: "XAU/USD", BTCUSD: "BTC/USD", NASDAQ: "QQQ" };
 const perf = { at: 0, data: {}, running: false, err: "" };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function perfMetrics(cl) {
@@ -591,10 +591,10 @@ async function edgeSignals() {
 }
 const cat = t => /Unemployment Claims|Jobless/i.test(t) ? "claims" : /Unemployment Rate/i.test(t) ? "ur" : /Non-Farm|Nonfarm|Employment Change|Payroll|ADP/i.test(t) ? "nfp" : /CPI|PPI|PCE|Inflation|Price Index/i.test(t) ? "infl" : /Retail Sales/i.test(t) ? "retail" : /GDP/i.test(t) ? "gdp" : /FOMC|Rate Decision|Interest Rate|Cash Rate|OCR|Overnight Rate|Rate Statement|Press Conference|Fed Chair|Speaks/i.test(t) ? "rates" : "other";
 const BETA = {   // how each pair moves when the data is US-dollar positive (+1 = fully)
-  jobs: { XAUUSD: -0.8, BTCUSD: -0.4, NASDAQ: -0.3, USDCAD: 0.6, USDJPY: 0.7, AUDUSD: -0.6 },
-  infl: { XAUUSD: -0.8, BTCUSD: -0.5, NASDAQ: -0.6, USDCAD: 0.6, USDJPY: 0.7, AUDUSD: -0.6 },
-  rates: { XAUUSD: -0.8, BTCUSD: -0.5, NASDAQ: -0.6, USDCAD: 0.6, USDJPY: 0.7, AUDUSD: -0.6 },
-  growth: { XAUUSD: -0.6, BTCUSD: -0.2, NASDAQ: 0, USDCAD: 0.6, USDJPY: 0.6, AUDUSD: -0.5 }
+  jobs: { XAUUSD: -0.8, BTCUSD: -0.4, NASDAQ: -0.3 },
+  infl: { XAUUSD: -0.8, BTCUSD: -0.5, NASDAQ: -0.6 },
+  rates: { XAUUSD: -0.8, BTCUSD: -0.5, NASDAQ: -0.6 },
+  growth: { XAUUSD: -0.6, BTCUSD: -0.2, NASDAQ: 0 }
 };
 function eventLean(ev, G) {
   const S = G.S, T = G.T, c = cat(ev.title), f = pnum(ev.forecast), p = pnum(ev.previous), parts = [];
@@ -623,10 +623,6 @@ function eventLean(ev, G) {
   if (conf !== "Low") conf = agree >= 3 && Math.abs(L) > 0.3 ? "High" : agree >= 2 ? "Medium" : "Low";
   const pairs = {}, set = (k, v) => { pairs[k] = Math.max(-1, Math.min(1, v)); };
   if (ev.cur === "USD" && BETA[kind]) for (const k in BETA[kind]) set(k, L * BETA[kind][k]);
-  else if (ev.cur === "AUD") set("AUDUSD", L);
-  else if (ev.cur === "NZD") set("AUDUSD", 0.4 * L);
-  else if (ev.cur === "CAD") set("USDCAD", -L);
-  else if (ev.cur === "JPY") set("USDJPY", -L);
   else return null;
   return { L, conf, kind, parts: parts.map(x => ({ w: x.w, z: +x.z.toFixed(2), text: x.label })), pairs };
 }
@@ -679,6 +675,7 @@ async function api(req, res, u) {
   }
   if (p === "/api/bot" && req.method === "GET") return send(res, 200, BOT.status());
   if (p === "/api/bot/config" && req.method === "POST") return send(res, 200, await BOT.setConfig(await readBody(req)));
+  if (p === "/api/bot/proof" && req.method === "POST") return send(res, 200, await BOT.proofAction(await readBody(req)));
   if (p === "/api/bot/chal" && req.method === "POST") return send(res, 200, await BOT.chalAction(await readBody(req)));
   if (p === "/api/trade/status") return send(res, 200, await tradeStatus());
   if (p === "/api/trade/order" && req.method === "POST") return send(res, 200, await placeOrder(await readBody(req)));
