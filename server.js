@@ -473,8 +473,54 @@ async function botSave() {
 }
 const botBias = async pair => { const s = await sentiment(pair === "USTEC" ? "NASDAQ" : pair); return s.score > 0.25 ? "bullish" : s.score < -0.25 ? "bearish" : "neutral"; };
 const inBlackout = () => { const n = Date.now(); return !!(calMem && calMem.events && calMem.events.some(x => x.impact === "High" && n > x.t - 10 * 60000 && n < x.t + 10 * 60000)); };
-const BOT = require("./bot.js")({ state: botState, saveState: botSave, telegram: () => {}, E, ENV: E, brokerGet, biasFor: botBias, inBlackout, paused: () => false });
+const BOT = require("./bot.js")({ state: botState, saveState: botSave, telegram: () => {}, E, ENV: E, brokerGet, biasFor: botBias, inBlackout, paused: () => false, feedInfo: () => feedInfo() });
 BOT.init();
+
+/* ---------- free price feed: keeps the analysts and the Proof scoring running when the Expert Advisor is not connected ---------- */
+const FEED = { XAUUSD: { yahoo: "GC=F", label: "Yahoo gold futures" }, USTEC: { yahoo: "NQ=F", label: "Yahoo Nasdaq futures" }, BTCUSD: { kraken: "XBTUSD", label: "Kraken Bitcoin" } };
+const YI = { M1: ["1m", "1d"], M5: ["5m", "5d"], H1: ["60m", "1mo"] }, KI = { M1: 1, M5: 5, H1: 60 }, feedState = {}, feedLast = {};
+const feedTime = ms => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+async function feedFetch(sym, tf) {
+  const f = FEED[sym], UA = { headers: { "user-agent": "Mozilla/5.0 (compatible; Chloe2/1.0)", accept: "application/json" } };
+  let out = [];
+  if (f.kraken) {
+    const j = await getJson(`https://api.kraken.com/0/public/OHLC?pair=${f.kraken}&interval=${KI[tf]}`, UA);
+    if (j.error && j.error.length) throw new Error("Kraken: " + String(j.error[0]).slice(0, 60));
+    const key = Object.keys(j.result || {}).find(k => k !== "last"), rows = key ? j.result[key] : [];
+    out = rows.map(r => ({ t: feedTime(r[0] * 1000), o: +r[1], h: +r[2], l: +r[3], c: +r[4] }));
+  } else {
+    const [iv, rg] = YI[tf], j = await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(f.yahoo)}?interval=${iv}&range=${rg}`, UA);
+    const r = j && j.chart && j.chart.result && j.chart.result[0]; if (!r || !r.timestamp) throw new Error("Yahoo sent no candles for " + f.yahoo);
+    const q = r.indicators.quote[0];
+    r.timestamp.forEach((t, i) => { if ([q.open[i], q.high[i], q.low[i], q.close[i]].every(x => typeof x === "number")) out.push({ t: feedTime(t * 1000), o: q.open[i], h: q.high[i], l: q.low[i], c: q.close[i] }); });
+  }
+  out.sort((a, b) => a.t < b.t ? -1 : 1);
+  return out.slice(-600);
+}
+const eaFresh = k => { const b = brokerCs[k]; return !!(b && b.src !== "feed" && Date.now() - b.at < 90000); };
+function feedInfo() {
+  const o = {};
+  for (const sym of Object.keys(FEED)) {
+    const b = brokerCs[sym + "|M1"], st = feedState[sym] || {};
+    o[sym] = { source: b ? (b.src === "feed" ? FEED[sym].label : "Expert Advisor") : "none yet", ageSec: b ? Math.round((Date.now() - b.at) / 1000) : null, err: st.err || "", lastCandle: b && b.cs.length ? b.cs[b.cs.length - 1].t : "" };
+  }
+  return o;
+}
+let feedBusy = false;
+async function feedTick() {
+  if (feedBusy) return; feedBusy = true;
+  try {
+    for (const sym of Object.keys(FEED)) for (const tf of ["M1", "M5", "H1"]) {
+      const k = sym + "|" + tf, every = { M1: 30, M5: 120, H1: 600 }[tf] * 1000;
+      if (Date.now() - (feedLast[k] || 0) < every) continue; feedLast[k] = Date.now();
+      if (eaFresh(k)) continue;
+      try { const cs = await feedFetch(sym, tf); if (cs.length < 70) throw new Error("only " + cs.length + " candles (market closed?)"); brokerCs[k] = { at: Date.now(), cs, src: "feed" }; feedState[sym] = Object.assign(feedState[sym] || {}, { err: "" }); }
+      catch (e) { feedState[sym] = Object.assign(feedState[sym] || {}, { err: String(e.message || e).slice(0, 110) }); }
+    }
+    try { await BOT.tick(); } catch (e) { console.log("tick: " + e.message); }
+  } finally { feedBusy = false; }
+}
+setInterval(feedTick, 15000); setTimeout(feedTick, 8000);
 (async () => {
   if (E.UPSTASH_URL && E.UPSTASH_TOKEN) { try { const r = await upstash(["GET", "chloe2:bot"]); if (r) { const o = JSON.parse(r); botState.bot = { cfg: o.cfg || {}, cycles: o.cycles || [], seen: o.seen || [], notes: o.notes || {} }; BOT.init(); } } catch {} }
   if (E.EA_KEY) setInterval(() => { calendar().catch(() => {}); }, 30 * 60000), calendar().catch(() => {});

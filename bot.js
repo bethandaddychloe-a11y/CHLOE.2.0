@@ -63,6 +63,10 @@ module.exports = function makeBot(D) {
       b.cfg.migV2 = true; b.cfg.learn = false; if (b.cfg.minScore < 55) b.cfg.minScore = 55;
       if (b.sig) b.sig.cfgSig = TUNE.map(k => k + '=' + b.cfg[k]).join('|');
     }
+    if (!b.cfg.migV3) {      // v2: results showed Nasdaq losing and weak scores losing, so the bot stops trading Nasdaq (it is still scored) and needs a higher score
+      b.cfg.migV3 = true; b.cfg.pairs = b.cfg.pairs.filter(s => s !== 'USTEC'); if (b.cfg.minScore < 60) b.cfg.minScore = 60;
+      const g = SG(); g.nVer = Math.max(g.nVer, 1) + 1; g.ver = 'v' + g.nVer; g.verAt = Date.now(); g.cfgSig = tuneSig(); g.open = [];
+    }
     b.views = b.views || {}; b.cycles = b.cycles || []; b.seen = b.seen || []; b.tel = b.tel || null; b.notes = b.notes || {};
     return b;
   }
@@ -337,20 +341,43 @@ module.exports = function makeBot(D) {
     if (!g.cfgSig) g.cfgSig = tuneSig(); g.nVer = g.nVer || 1; return g;
   }
   const tuneSig = () => { const c = B().cfg; return TUNE.map(k => k + '=' + c[k]).join('|'); };
+  const H4 = 4 * 3600000;
+  function fixedExit(o, cs, k, cost, from, risk) {      // a stop at 1R and a target at k x R; a candle that touches both counts as a loss
+    const buy = o.dir === 'BUY', tp = buy ? o.entry + k * risk : o.entry - k * risk;
+    for (const c of cs) {
+      const ts = tsOf(c); if (!(ts >= from)) continue;
+      if (buy ? c.l <= o.sl : c.h >= o.sl) return { R: -1 - cost, out: 'loss' };
+      if (buy ? c.h >= tp : c.l <= tp) return { R: k - cost, out: 'win' };
+      if (ts + 60000 - o.t >= H4) return { R: (buy ? c.c - o.entry : o.entry - c.c) / risk - cost, out: 'timeout' };
+    }
+    return null;
+  }
+  function botExit(o, cs, cost, from, risk) {           // an approximation of the bot's own exits: breakeven, give-back, then a trailing stop once the trigger is reached
+    const cf = B().cfg, buy = o.dir === 'BUY', trig = o.trig, beD = cf.beAt / 100 * trig, lockD = cf.lockPct / 100 * trig, trailD = cf.trailPct / 100 * trig;
+    let peak = 0, stop = -risk;
+    for (const c of cs) {
+      const ts = tsOf(c); if (!(ts >= from)) continue;
+      const lo = buy ? c.l - o.entry : o.entry - c.h, hi = buy ? c.h - o.entry : o.entry - c.l, cl = buy ? c.c - o.entry : o.entry - c.c;
+      if (lo <= stop) return { R: stop / risk - cost, out: stop < 0 ? 'loss' : 'stop' };
+      if (hi > peak) peak = hi;
+      if (peak >= trig) { const want = Math.max(lockD, peak - trailD); if (lo <= want) return { R: want / risk - cost, out: 'trail' }; if (want > stop) stop = want; }
+      else if (cf.beAt > 0 && peak >= beD) { if (cf.giveBack > 0 && cl <= peak * (1 - cf.giveBack / 100)) return { R: cl / risk - cost, out: 'giveback' }; if (stop < 0) stop = 0; }
+      if (ts + 60000 - o.t >= H4) return { R: cl / risk - cost, out: 'timeout' };
+    }
+    return null;
+  }
   function scorerStep() {
     const b = B(), g = SG(), c = b.cfg, now = Date.now(); let ch = false;
-    // 1. resolve open signals
+    // 1. resolve open signals: the same signal is followed under several exit rules at once
     for (let i = g.open.length - 1; i >= 0; i--) {
       const o = g.open[i], cs = D.brokerGet(o.sym, 'M1', 600); if (!cs) { if (now - o.t > 12 * 3600000) { g.open.splice(i, 1); ch = true; } continue; }
-      const risk = Math.abs(o.entry - o.sl), cost = (COST[o.sym] || 0) / risk, from = Math.ceil(o.t / 60000) * 60000; let res = null, lastC = null;
-      for (const k of cs) {
-        const ts = tsOf(k); if (!(ts >= from)) continue; lastC = k;
-        const hitSl = o.dir === 'BUY' ? k.l <= o.sl : k.h >= o.sl, hitTp = o.dir === 'BUY' ? k.h >= o.tp : k.l <= o.tp;
-        if (hitSl) { res = { R: -1 - cost, out: 'loss' }; break; }
-        if (hitTp) { res = { R: 2 - cost, out: 'win' }; break; }
-        if (ts + 60000 - o.t >= 4 * 3600000) { const r = (o.dir === 'BUY' ? k.c - o.entry : o.entry - k.c) / risk; res = { R: r - cost, out: 'timeout' }; break; }
+      const risk = Math.abs(o.entry - o.sl), cost = (COST[o.sym] || 0) / risk, from = Math.ceil(o.t / 60000) * 60000;
+      const rs = { r1: fixedExit(o, cs, 1, cost, from, risk), r15: fixedExit(o, cs, 1.5, cost, from, risk), r2: fixedExit(o, cs, 2, cost, from, risk), r3: fixedExit(o, cs, 3, cost, from, risk), bot: o.trig > 0 ? botExit(o, cs, cost, from, risk) : 'na' };
+      if (rs.r2 && rs.r1 && rs.r15 && rs.r3 && rs.bot) {
+        const alt = { r1: rs.r1.R, r15: rs.r15.R, r3: rs.r3.R }; if (rs.bot !== 'na') alt.bot = rs.bot.R;
+        g.done.push({ id: o.id, sym: o.sym, dir: o.dir, t: o.t, score: o.score, sess: o.sess, ver: o.ver, R: +rs.r2.R.toFixed(3), out: rs.r2.out, alt: Object.fromEntries(Object.entries(alt).map(([k, v]) => [k, +v.toFixed(3)])) });
+        g.open.splice(i, 1); ch = true;
       }
-      if (res) { g.done.push({ id: o.id, sym: o.sym, dir: o.dir, t: o.t, score: o.score, sess: o.sess, ver: o.ver, R: +res.R.toFixed(3), out: res.out }); g.open.splice(i, 1); ch = true; }
     }
     if (g.done.length > 1500) g.done = g.done.slice(-1500);
     // 2. record fresh signals
@@ -358,15 +385,15 @@ module.exports = function makeBot(D) {
     for (const sym of PAIRS) {
       const v = b.views[sym]; if (!v || (v.dir !== 'BUY' && v.dir !== 'SELL') || !(v.atr > 0) || now - v.at > 60000 || blackout) continue;
       if (g.last[sym] && now - g.last[sym] < 10 * 60000) continue;
-      if (g.open.filter(o => o.sym === sym).length >= 3) continue;
+      if (g.open.filter(o => o.sym === sym).length >= 8) continue;
       const m1 = D.brokerGet(sym, 'M1', 60); if (!m1) continue;
       const last = m1[m1.length - 1], px = last.c, ts = tsOf(last); if (!(px > 0) || !isFinite(ts) || now - ts > 150000) continue;
       const vpu = VPU[sym](px), trig = c.trigger / (vpu * 0.01), sl = Math.max(c.slAtr * v.atr, c.slMin * trig); if (!(sl > 0)) continue;
       const buy = v.dir === 'BUY';
-      g.open.push({ id: sym + now, sym, dir: v.dir, t: now, entry: px, sl: buy ? px - sl : px + sl, tp: buy ? px + 2 * sl : px - 2 * sl, score: Math.round(Math.abs(v.score)), sess: sessOf(now), ver: g.ver });
+      g.open.push({ id: sym + now, sym, dir: v.dir, t: now, entry: px, sl: buy ? px - sl : px + sl, tp: buy ? px + 2 * sl : px - 2 * sl, trig, score: Math.round(Math.abs(v.score)), sess: sessOf(now), ver: g.ver });
       g.last[sym] = now; ch = true;
     }
-    if (g.open.length > 60) g.open = g.open.slice(-60);
+    if (g.open.length > 200) g.open = g.open.slice(-200);
     if (ch) saveState();
   }
   function grp(rows) {
@@ -386,8 +413,12 @@ module.exports = function makeBot(D) {
     const by = (keys, f) => keys.map(k => Object.assign({ key: k }, grp(cur.filter(x => f(x) === k))));
     let cum = 0; const curve = cur.slice(-300).map(x => (cum = +(cum + x.R).toFixed(2)));
     const h = Math.floor(cur.length / 2), first = grp(cur.slice(0, h)), second = grp(cur.slice(h));
-    const cy = B().cycles.filter(x => x.ver === g.ver || !x.ver), real = { n: cy.length, wins: cy.filter(x => x.net > 0).length, net: r2(cy.reduce((a, x) => a + x.net, 0)) };
-    return { ver: g.ver, since: g.verAt, changed: g.cfgSig !== tuneSig(), open: g.open.length, all: grp(cur), pairs: by(PAIRS, x => x.sym), sessions: by(['Asia', 'London', 'New York', 'Late'], x => x.sess), scores: by(['under 60', '60 to 79', '80 and up'], bucket), halves: cur.length >= 60 ? { first, second } : null, curve, recent: cur.slice(-8).reverse(), real, target: 300, names: NAME };
+    const cy = B().cycles.filter(x => (x.ver || 'v1') === g.ver), cw = cy.filter(x => x.net > 0), cl = cy.filter(x => x.net <= 0);
+    const real = { n: cy.length, wins: cw.length, net: r2(cy.reduce((a, x) => a + x.net, 0)), avgWin: cw.length ? r2(cw.reduce((a, x) => a + x.net, 0) / cw.length) : 0, avgLoss: cl.length ? r2(cl.reduce((a, x) => a + x.net, 0) / cl.length) : 0 };
+    const withAlt = cur.filter(x => x.alt), mk = (key, f) => Object.assign({ key }, grp(withAlt.map(x => ({ R: f(x) })).filter(x => x.R != null)));
+    const exits = [mk('1R target', x => x.alt.r1), mk('1.5R target', x => x.alt.r15), mk('2R target', x => x.R), mk('3R target', x => x.alt.r3), mk("Bot exit (est.)", x => x.alt.bot)];
+    const vers = [...new Set(g.done.map(x => x.ver))].filter(v => v !== g.ver).map(v => Object.assign({ key: v }, grp(g.done.filter(x => x.ver === v))));
+    return { ver: g.ver, since: g.verAt, changed: g.cfgSig !== tuneSig(), open: g.open.length, all: grp(cur), pairs: by(PAIRS, x => x.sym), sessions: by(['Asia', 'London', 'New York', 'Late'], x => x.sess), scores: by(['under 60', '60 to 79', '80 and up'], bucket), halves: cur.length >= 60 ? { first, second } : null, curve, recent: cur.slice(-8).reverse(), real, exits, vers, target: 300, names: NAME };
   }
   async function proofAction(x) {
     const g = SG();
@@ -403,7 +434,7 @@ module.exports = function makeBot(D) {
       focus: focus(), cfg: c, fields: FIELDS, pairs: PAIRS, names: NAME, connected: !!(tel && now - tel.at < 120000), lastSeenSec: tel ? Math.round((now - tel.at) / 1000) : null,
       configured: { ea_key: !!eaKey() }, tel, lot, posTarget: posTarget(eq || c.baseEq, c),
       views: Object.fromEntries(PAIRS.map(s => [s, b.views[s] || null])), preview: Object.fromEntries(PAIRS.map(s => [s, preview(s, eq || c.baseEq, lot)])),
-      proof: proofView(), chal: chalView(), learn: learnSummary(), cycles: cy.slice(-15).reverse(), stats: { n: cy.length, wins, losses: cy.length - wins, net, hit: cy.length ? Math.round(wins / cy.length * 100) : 0 },
+      proof: proofView(), feed: D.feedInfo ? D.feedInfo() : null, chal: chalView(), learn: learnSummary(), cycles: cy.slice(-15).reverse(), stats: { n: cy.length, wins, losses: cy.length - wins, net, hit: cy.length ? Math.round(wins / cy.length * 100) : 0 },
     };
   }
   async function setConfig(b0) {
@@ -424,5 +455,5 @@ module.exports = function makeBot(D) {
     await saveState(); return { ok: true };
   }
 
-  return { init, ingest, lines, status, setConfig, chalAction, proofAction, scoreView, posTarget, FIELDS, PAIRS, NAME, _t: { scorerStep, SG, applyLearner, learnClose, learnSummary, L } };
+  return { init, ingest, lines, status, setConfig, chalAction, proofAction, tick: refreshViews, scoreView, posTarget, FIELDS, PAIRS, NAME, _t: { scorerStep, SG, applyLearner, learnClose, learnSummary, L } };
 };
